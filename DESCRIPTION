@@ -1,7 +1,7 @@
 Type: Project
 Package: hivtools.analysis
 Title: Downstream Survey Analyses for Spectrum and SHIPP Inputs
-Version: 0.1.0
+Version: 0.2.0
 Authors@R:
     person("Rachel", "Esra", email = "REsra@avenirhealth.org", role = c("aut", "cre"))
 Description: An orderly2 pipeline that fits models to pooled survey outputs
@@ -13,14 +13,24 @@ Imports:
     countrycode,
     dplyr,
     ggplot2,
+    INLA,
+    naomi,
     orderly (>= 2.0.0),
+    purrr,
     readr,
     rstan (>= 2.32),
-    scales
+    scales,
+    sf,
+    spdep,
+    stringr,
+    tibble,
+    tidyr
 Suggests:
     knitr,
     rmarkdown,
     usethis
 Remotes:
-    mrc-ide/orderly2
+    mrc-ide/orderly2,
+    mrc-ide/naomi
+Additional_repositories: https://inla.r-inla-download.org/R/stable
 Encoding: UTF-8
