@@ -61,14 +61,15 @@ Every task takes `version`, `sex` (`"female"`/`"male"`; not `sae_prevalence_lor`
 
 ## Model
 
-Multinomial model of three risk groups (`nosex12m`, `sexcohab`, `sexnonregplus`), fitted as Poisson with an observation-level random effect (the "Poisson trick") in R-INLA. The response is the Kish effective count. Model 2 is used: IID category, age × country × category and country × category effects, a Besag spatial × category effect and an IID year × category effect. Each country is modelled at its `analysis_level` in `shared/sae_countries.csv`.
+Multinomial model of three risk groups (`nosex12m`, `sexcohab`, `sexnonregplus`), fitted as Poisson with an observation-level random effect (the "Poisson trick") in R-INLA. The response is the Kish effective count. Model 2 is used: IID category, age × country × category and country × category effects, a Besag spatial × category effect and an IID year × category effect. Each country is modelled at its analysis level from hivtools-data's `sexbehav_analysis_level.csv`, published in the pooled `aaa_data_survey_sexbehav` packet (`area_level` there).
 
 `sae_prevalence_lor`: for each country and sex, a quasibinomial regression of national HIV prevalence by risk group gives log odds ratios against all, for ages 15–29 and 30–49. Countries with no usable data, or with unstable fits (CAF, BEN, ZWE; ZAF and GMB men), use the estimate pooled over all countries (`iso3 = "SSA"` in the output).
 
 ## Changes from upstream
 
 - `sex` is an orderly parameter, replacing the duplicated `_men` tasks.
-- The country list and admin levels are read from `shared/sae_countries.csv` instead of being hardcoded in multi.utils. `shared/sae_countries_nov2025.csv` keeps the Nov 2025 settings (34 countries; BWA and MWI levels differ) for `reference = TRUE`.
+- The country list and admin levels are read from the pooled packet's `sexbehav_analysis_level.csv` instead of being hardcoded in multi.utils. `shared/sae_countries_nov2025.csv` keeps the Nov 2025 settings (34 countries; BWA is level 3 there, 2 in hivtools-data) for `reference = TRUE`.
+- With `reference = FALSE`, the pooled packet and the BDI areas (pre-2026 boundaries) are pinned by ID in `shared/sae_utils.R` (`sae_pooled_id`, `sae_areas_id`).
 - Settings that multi-agyw hardcoded are kept: three categories, Model 2 only, PHIA included, no space × time interactions. For men, observations with fewer than three categories are dropped, as in its "temporary fix".
 - `functions.R` is sourced with `local = TRUE`. Otherwise `multinomial_model()` cannot see the data and the `tryCatch` turns the error into a silent `NULL`.
 - Diagnostic plots are `print()`ed, so the PDFs are not blank.

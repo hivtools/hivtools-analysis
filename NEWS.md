@@ -1,3 +1,10 @@
+# hivtools.analysis 0.2.0
+
+* Add SHIPP sexual-behaviour small-area model, ported from multi-agyw (`d59da33`, Adam Howes, Katie Risher): `sae_process` → `sae_fit` → `sae_sample` → `sae_differentiate`, plus `sae_prevalence_lor`. `sex` is an orderly parameter, replacing the duplicated `_men` tasks. Helpers from multi.utils are in `shared/sae_utils.R`; countries and levels come from the pooled packet's `sexbehav_analysis_level.csv`. See `docs/shipp-sae.md`.
+* Add `reference` parameter to the SAE tasks: `TRUE` reads the Nov 2025 SHIPP inputs (`SHIPP_NOV2025_DIR`) to check the port reproduces that run. `sae_prevalence_lor` reproduces all non-missing Nov 2025 values (to 2e-7). Full model comparison pending.
+* `sae_prevalence_lor` always fits the `sexpaid12m` group. The Nov 2025 script dropped it by accident in 21 country-sex combinations.
+* Add `seed` parameter to `sae_differentiate` (default 1).
+
 # hivtools.analysis 0.1.0
 
 * Set up hivtools-analysis as an orderly2 repo for downstream survey analyses. Survey extraction stays in hivtools-data; tasks here pull its published packets from the shared Dropbox archive.

@@ -28,9 +28,12 @@ orderly::orderly_artefact(
   files = "best-3p1-multi-sexbehav-sae.csv"
 )
 
+orderly::orderly_shared_resource("sae_utils.R")
+
 library(dplyr)
-library(parallel)
 library(readr)
+
+source("sae_utils.R")
 
 df_3 <- read_csv("depends/best-multi-sexbehav-sae.csv", show_col_types = FALSE)
 
@@ -61,12 +64,12 @@ eta_samples_df <- eta_samples_df %>%
     n_eff_kish_new = floor(ifelse(is.na(df_3$n_eff_kish), 0, df_3$n_eff_kish))
   )
 
-ncores <- max(1, detectCores() - 2)
-
-#' Posterior predictive draws (rmultinom) run in mclapply: L'Ecuyer streams make
-#' them reproducible for a given seed and number of cores
+#' Posterior predictive draws (rmultinom) run in parallel via sae_lapply(): forks
+#' on macOS/Linux, a PSOCK cluster on Windows. Each observation gets its own
+#' L'Ecuyer stream, so results depend only on the seed, not on the OS or cores
 RNGkind("L'Ecuyer-CMRG")
 set.seed(params$seed)
+backend <- sae_parallel_start()
 
 #' Manipulate the samples from the three category multinomial-Poisson model
 #' (eta_samples_df) to generate samples of the probabilities, summarised via
@@ -97,7 +100,7 @@ for (i in 1:n_iter) {
 
   samples <- eta_samples_df %>%
     split(.$obs_idx) %>%
-    mclapply(function(x) {
+    sae_lapply(function(x, S) {
 
       #' 1. Take softmax of the eta samples
 
@@ -126,7 +129,7 @@ for (i in 1:n_iter) {
         prob_predictive = data.frame(prob_predictive_samples)
       )
 
-    }, mc.cores = ncores)
+    }, backend, S = S)
 
   #' Includes lambda samples for nosex12m, sexcohab and sexnonregplus
   lambda_samples_df <- bind_rows(lapply(samples, "[[", "lambda"))
@@ -183,6 +186,8 @@ for (i in 1:n_iter) {
 
   rm(samples)
 }
+
+sae_parallel_stop(backend)
 
 full_df <- do.call(rbind, full_df)
 

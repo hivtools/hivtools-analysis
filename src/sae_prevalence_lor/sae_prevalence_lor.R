@@ -12,7 +12,7 @@ orderly::orderly_description(
   With reference = TRUE, reads the Nov 2025 inputs instead."
 )
 
-orderly::orderly_shared_resource("sae_utils.R", "sae_countries.csv", "sae_countries_nov2025.csv")
+orderly::orderly_shared_resource("sae_utils.R", "sae_countries_nov2025.csv")
 
 orderly::orderly_artefact(
   description = "Prevalence log odds ratios by country, sex and risk group (iso3 SSA = pooled)",
@@ -37,8 +37,9 @@ if (params$reference) {
 } else {
   orderly::orderly_dependency(
     "aaa_data_survey_sexbehav",
-    "latest(parameter:version == this:version)",
-    c("depends/hiv_indicators_sexbehav.csv" = "hiv_indicators_sexbehav.csv")
+    sae_pooled_id,
+    c("depends/hiv_indicators_sexbehav.csv" = "hiv_indicators_sexbehav.csv",
+      "depends/sexbehav_analysis_level.csv" = "sexbehav_analysis_level.csv")
   )
   hiv <- read_csv("depends/hiv_indicators_sexbehav.csv", col_types = cols(.default = "c"))
 }

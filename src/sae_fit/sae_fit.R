@@ -18,7 +18,7 @@ orderly::orderly_dependency(
     "depends/survey_indicators_sexbehav.csv" = "survey_indicators_sexbehav.csv")
 )
 
-orderly::orderly_shared_resource("sae_utils.R", "sae_countries.csv", "sae_countries_nov2025.csv")
+orderly::orderly_shared_resource("sae_utils.R", "sae_countries_nov2025.csv")
 orderly::orderly_resource("functions.R")
 
 orderly::orderly_artefact(
@@ -69,6 +69,13 @@ stopifnot(three_category) # the four-category branch needed a task not ported
 
 sf_use_s2(FALSE)
 
+if (!params$reference) {
+  orderly::orderly_dependency(
+    "aaa_data_survey_sexbehav",
+    sae_pooled_id,
+    c("depends/sexbehav_analysis_level.csv" = "sexbehav_analysis_level.csv")
+  )
+}
 countries <- sae_countries(params$reference)
 analysis_level <- sae_analysis_level(countries)
 admin1_level <- sae_admin1_level(countries)

@@ -10,7 +10,7 @@ orderly::orderly_description(
   inputs instead, to check the port reproduces that run."
 )
 
-orderly::orderly_shared_resource("sae_utils.R", "sae_countries.csv", "sae_countries_nov2025.csv")
+orderly::orderly_shared_resource("sae_utils.R", "sae_countries_nov2025.csv")
 
 orderly::orderly_artefact(
   description = "Areas (all levels) for the model countries, and survey indicators for one sex",
@@ -31,6 +31,15 @@ library(tidyr)
 source("sae_utils.R")
 
 stopifnot(params$sex %in% c("female", "male"))
+
+if (!params$reference) {
+  orderly::orderly_dependency(
+    "aaa_data_survey_sexbehav",
+    sae_pooled_id,
+    c("depends/survey_indicators_sexbehav.csv" = "survey_indicators_sexbehav.csv",
+      "depends/sexbehav_analysis_level.csv" = "sexbehav_analysis_level.csv")
+  )
+}
 
 countries <- sae_countries(params$reference)
 priority_iso3 <- countries$iso3
@@ -67,17 +76,17 @@ if (params$reference) {
   ind <- read_csv(file.path(ref_dir, ind_dir, "survey_indicators_sexbehav.csv"), show_col_types = FALSE)
 } else {
   for (x in priority_iso3) {
+    query <- if (x %in% names(sae_areas_id)) {
+      sae_areas_id[[x]]
+    } else {
+      sprintf('latest(parameter:version == this:version && parameter:iso3 == "%s")', x)
+    }
     orderly::orderly_dependency(
       "aaa_data_areas",
-      sprintf('latest(parameter:version == this:version && parameter:iso3 == "%s")', x),
+      query,
       setNames("naomi_areas.geojson", file.path("depends", paste0(tolower(x), "_areas.geojson")))
     )
   }
-  orderly::orderly_dependency(
-    "aaa_data_survey_sexbehav",
-    "latest(parameter:version == this:version)",
-    c("depends/survey_indicators_sexbehav.csv" = "survey_indicators_sexbehav.csv")
-  )
 
   areas <- bind_rows(lapply(priority_iso3, function(x) {
     read_sf(file.path("depends", paste0(tolower(x), "_areas.geojson"))) %>%
