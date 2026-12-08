@@ -13,6 +13,9 @@ multinomial_model <- function(formula, model_name) {
                                      cpo = TRUE, config = TRUE),
               # control.inla = list(strategy = "gaussian"),
               inla.mode = "experimental",
+              #' inla_threads and control_mode are set in sae_fit.R
+              num.threads = inla_threads,
+              control.mode = control_mode,
               verbose = TRUE,
               debug = TRUE,
               safe = TRUE)

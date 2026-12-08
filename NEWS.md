@@ -4,6 +4,7 @@
 * Add `reference` parameter to the SAE tasks: `TRUE` reads the Nov 2025 SHIPP inputs (`SHIPP_NOV2025_DIR`) to check the port reproduces that run. `sae_prevalence_lor` reproduces all non-missing Nov 2025 values (to 2e-7). Full model comparison pending.
 * `sae_prevalence_lor` always fits the `sexpaid12m` group. The Nov 2025 script dropped it by accident in 21 country-sex combinations.
 * Add `seed` parameter to `sae_differentiate` (default 1).
+* `sae_fit`: add `theta_start` parameter (INLA start values; it still optimises from there) and cap INLA at 8 threads, as the default 14 ran out of memory in the Hessian step on a 40 GB PC. An INLA failure now stops the task with its message.
 
 # hivtools.analysis 0.1.0
 

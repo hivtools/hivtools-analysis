@@ -1,7 +1,10 @@
 orderly::orderly_strict_mode()
 
+#' theta_start: optional comma-separated hyperparameter start values (internal
+#' scale, as in the INLA log's "theta="), e.g. from an earlier fit. INLA still
+#' optimises from there (restart = TRUE); it only saves time. "" = INLA default.
 params <- orderly::orderly_parameters(version = "2026", sex = "female", reference = FALSE,
-                                      top_year = 2025)
+                                      top_year = 2025, theta_start = "")
 
 orderly::orderly_description(
   display = "SHIPP small-area model: fit",
@@ -66,6 +69,19 @@ include_interactions <- FALSE
 include_phia <- TRUE
 
 stopifnot(three_category) # the four-category branch needed a task not ported
+
+#' INLA picks 14 threads on a 20-thread PC; the Hessian step then evaluates
+#' that many points at once and ran out of memory (40 GB RAM) on 2026-12-02.
+#' 8 outer threads x 1 inner keeps the peak lower. Affects speed, not estimates.
+inla_threads <- "8:1"
+
+control_mode <- if (nzchar(params$theta_start)) {
+  theta <- as.numeric(strsplit(params$theta_start, ",")[[1]])
+  stopifnot(!anyNA(theta))
+  list(theta = theta, restart = TRUE)
+} else {
+  list()
+}
 
 sf_use_s2(FALSE)
 
@@ -384,7 +400,7 @@ if (lightweight) {
 #' tryCatch version for safety
 try_multinomial_model <- function(...) {
   return(tryCatch(multinomial_model(...), error = function(e) {
-    message("Error!")
+    message("Error! ", conditionMessage(e))
     return(NULL)
   }))
 }
@@ -393,6 +409,8 @@ res <- purrr::pmap(
   list(formula = formulas, model_name = models),
   try_multinomial_model
 )
+#' Stop here with a clear message rather than failing later on an empty result
+if (any(vapply(res, is.null, logical(1)))) stop("INLA fit failed; see the INLA log above")
 
 #' Extract the df and the full fitted models
 res_df <- lapply(res, "[[", 1) %>% bind_rows()
