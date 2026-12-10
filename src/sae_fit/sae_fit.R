@@ -338,8 +338,8 @@ formula2x <- update(formula2,
 #' Prior for the correlation parameter of the AR1 model together with the grouped precision parameter
 #' For the correlation parameter, we choose a base model of correlation one with P(rho > 0 = 0.75)
 ar1_group_prior <- list(
-  rho = list(rho = "pc.cor1", param = c(0, 0.75)),
-  prec = list(prec = "pc.prec", param = c(2.5, 0.01), initial = log(0.001))
+  rho = list(prior = "pc.cor1", param = c(0, 0.75)),
+  prec = list(prior = "pc.prec", param = c(2.5, 0.01), initial = log(0.001))
 )
 
 #' Model 3:

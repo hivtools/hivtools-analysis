@@ -5,7 +5,10 @@
 // same model, so no obs_idx effect is needed here. Fitted on observed rows
 // only; predictions are rebuilt from the effects in R (rebuild.R).
 //
-// Effects, each with a PC prior on its precision (u = 2.5, alpha = 0.01):
+// Effects, each with a PC prior on its precision (u = 2.5, alpha = 0.01), or
+// with prior_type = 1 the loggamma(2.5, 0.01) prior that INLA actually uses
+// with sae_fit.R's tau_pc() (its prec = "pc.prec" is ignored by INLA, which
+// falls back to its default loggamma with param = c(2.5, 0.01)):
 //   u_cat  (3)                IID, sum to zero
 //   u_age  (7 x n_iso3*3)     IID within each country x category, sum to zero per column
 //   u_iso3 (n_iso3 x 3)       IID within each category, sum to zero per column
@@ -13,6 +16,14 @@
 //                             connected component; singletons N(0, 1/tau)
 //   u_year (n_year x 3)       IID within each category, sum to zero per column
 // Sum-to-zero is a soft constraint, as in naomi.
+//
+// rank_fix = 1 removes the bias the soft constraint puts on an IID precision.
+// N(sum u; 0, s^2) acts like an observation that sum u = 0, and sum u has
+// prior variance n / tau, so it adds log N(0; 0, n / tau + s^2) ~ +0.5 log tau
+// per constrained column, pulling tau up. Adding 0.5 log(n / tau + s^2) back
+// gives the hard-constraint density (as INLA's constr = TRUE), checked against
+// exact posteriors on a Gaussian toy model. Not needed for the ICAR term: its
+// rank already excludes the sum direction, which carries no tau.
 
 #include <TMB.hpp>
 
@@ -23,16 +34,28 @@ Type pc_prec_log(Type log_tau, Type u, Type alpha) {
   return log(lambda / Type(2)) - log_tau / Type(2) - lambda * exp(-log_tau / Type(2));
 }
 
-// IID N(0, 1/tau) for every column of u, each column summing to zero
+// Log density of a log precision under INLA's loggamma(shape, rate) on tau
 template<class Type>
-Type iid_columns(matrix<Type> u, Type log_tau, Type constr_sd) {
-  Type sd = exp(-log_tau / Type(2));
+Type loggamma_log(Type log_tau, Type shape, Type rate) {
+  return shape * log(rate) - lgamma(shape) + shape * log_tau - rate * exp(log_tau);
+}
+
+// IID N(0, 1/tau), summing to zero (soft), with the rank_fix correction
+template<class Type>
+Type iid_sum0(vector<Type> x, Type log_tau, Type constr_sd, int rank_fix) {
+  Type n = Type(x.size());
+  Type s = constr_sd * n;
+  Type ll = dnorm(x, Type(0), exp(-log_tau / Type(2)), true).sum();
+  ll += dnorm(x.sum(), Type(0), s, true);
+  if (rank_fix) ll += Type(0.5) * log(n * exp(-log_tau) + s * s);
+  return ll;
+}
+
+// iid_sum0 for every column of u
+template<class Type>
+Type iid_columns(matrix<Type> u, Type log_tau, Type constr_sd, int rank_fix) {
   Type ll = 0;
-  for (int j = 0; j < u.cols(); j++) {
-    vector<Type> x = u.col(j);
-    ll += dnorm(x, Type(0), sd, true).sum();
-    ll += dnorm(x.sum(), Type(0), constr_sd * Type(x.size()), true);
-  }
+  for (int j = 0; j < u.cols(); j++) ll += iid_sum0(vector<Type>(u.col(j)), log_tau, constr_sd, rank_fix);
   return ll;
 }
 
@@ -55,6 +78,8 @@ Type objective_function<Type>::operator() ()
   DATA_SCALAR(pc_u);
   DATA_SCALAR(pc_alpha);
   DATA_SCALAR(constr_sd);
+  DATA_INTEGER(rank_fix);
+  DATA_INTEGER(prior_type);    // 0 = PC(pc_u, pc_alpha); 1 = loggamma(pc_u, pc_alpha)
 
   PARAMETER_VECTOR(log_tau);   // cat, age, iso3, area, year (INLA's theta order)
   PARAMETER_VECTOR(u_cat);
@@ -65,15 +90,14 @@ Type objective_function<Type>::operator() ()
 
   Type nll = 0;
 
-  for (int k = 0; k < log_tau.size(); k++) nll -= pc_prec_log(log_tau(k), pc_u, pc_alpha);
+  for (int k = 0; k < log_tau.size(); k++) {
+    nll -= prior_type == 1 ? loggamma_log(log_tau(k), pc_u, pc_alpha) : pc_prec_log(log_tau(k), pc_u, pc_alpha);
+  }
 
-  Type sd_cat = exp(-log_tau(0) / Type(2));
-  nll -= dnorm(u_cat, Type(0), sd_cat, true).sum();
-  nll -= dnorm(u_cat.sum(), Type(0), constr_sd * Type(u_cat.size()), true);
-
-  nll -= iid_columns(u_age, log_tau(1), constr_sd);
-  nll -= iid_columns(u_iso3, log_tau(2), constr_sd);
-  nll -= iid_columns(u_year, log_tau(4), constr_sd);
+  nll -= iid_sum0(u_cat, log_tau(0), constr_sd, rank_fix);
+  nll -= iid_columns(u_age, log_tau(1), constr_sd, rank_fix);
+  nll -= iid_columns(u_iso3, log_tau(2), constr_sd, rank_fix);
+  nll -= iid_columns(u_year, log_tau(4), constr_sd, rank_fix);
 
   Type tau_area = exp(log_tau(3));
   for (int j = 0; j < u_area.cols(); j++) {

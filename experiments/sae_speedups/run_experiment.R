@@ -8,24 +8,34 @@
 ##   inla_obs   variant 1: only cells with data; same model (every effect keeps
 ##              all its levels, so constraints are unchanged)
 ##   tmb        variant 3: same model in TMB, multinomial likelihood
+##   aghq       same TMB template; adaptive Gauss-Hermite quadrature over theta
+##              (k points per dimension), so draws integrate over theta
+##   tmbstan    same TMB template; full NUTS MCMC (reference, small subsets only)
 ## All methods then do variant 2: draw the random effects only and rebuild
 ## predictions per draw (rebuild.R), instead of drawing INLA's Predictor.
 ##
 ## Other options: iso3 (comma-separated subset; default all), samples (1000),
 ## threads (INLA num.threads, e.g. 8:1), theta (INLA start values,
-## comma-separated), seed (1), out (output folder, default ./out).
+## comma-separated), seed (1), out (output folder, default ./out),
+## k (aghq, 3), chains, iter, adapt_delta, max_treedepth (tmbstan: 4, 2000
+## with half warm-up, 0.95, 12), rank_fix (TMB methods, 1; 0 = the old
+## soft-constraint density, which biases IID precisions up; see the .cpp),
+## prior (TMB methods: pc, or loggamma = what INLA fits with tau_pc()).
 ## Inputs come from SAE_BASELINE_DIR/<sex> (see README).
 
 args <- commandArgs(TRUE)
 opt <- list(sex = "female", method = "inla_obs", iso3 = "", samples = "1000",
-            threads = "", theta = "", seed = "1", out = "out")
+            threads = "", theta = "", seed = "1", out = "out",
+            k = "3", chains = "4", iter = "2000",
+            adapt_delta = "0.95", max_treedepth = "12", rank_fix = "1", prior = "pc")
 for (a in args) {
   kv <- strsplit(a, "=", fixed = TRUE)[[1]]
   stopifnot(length(kv) == 2, kv[1] %in% names(opt))
   opt[[kv[1]]] <- kv[2]
 }
 stopifnot(opt$sex %in% c("female", "male"),
-          opt$method %in% c("inla_full", "inla_obs", "tmb"))
+          opt$method %in% c("inla_full", "inla_obs", "tmb", "aghq", "tmbstan"),
+          opt$prior %in% c("pc", "loggamma"))
 
 here <- local({
   f <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))
@@ -44,7 +54,8 @@ if (!file.exists(countries_csv)) countries_csv <- file.path(here, "sae_countries
 
 iso3 <- if (nzchar(opt$iso3)) strsplit(opt$iso3, ",")[[1]] else NULL
 S <- as.integer(opt$samples)
-run_name <- paste(c(opt$sex, opt$method, if (!is.null(iso3)) paste(iso3, collapse = "-")), collapse = "_")
+run_name <- paste(c(opt$sex, opt$method, if (!is.null(iso3)) paste(iso3, collapse = "-"),
+                    if (opt$prior != "pc") opt$prior), collapse = "_")
 out_dir <- file.path(opt$out, run_name)
 dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
 log_line <- function(...) {
@@ -166,7 +177,7 @@ if (opt$method %in% c("inla_full", "inla_obs")) {
   rm(fit)
 }
 
-if (opt$method == "tmb") {
+if (opt$method %in% c("tmb", "aghq", "tmbstan")) {
   library(TMB)
   library(Matrix)
 
@@ -218,7 +229,8 @@ if (opt$method == "tmb") {
     cat = df_fit$cat_idx - 1L, age = df_fit$age_idx - 1L, iso3cat = df_fit$iso3_cat_idx - 1L,
     iso3 = df_fit$iso3_idx - 1L, area = df_fit$area_idx - 1L, year = df_fit$year_idx - 1L,
     Q_area = ar$Q, area_comp = ar$comp, n_comp = ar$n_comp, area_rank = ar$rank,
-    pc_u = 2.5, pc_alpha = 0.01, constr_sd = 0.001
+    pc_u = 2.5, pc_alpha = 0.01, constr_sd = 0.001,
+    rank_fix = as.integer(opt$rank_fix), prior_type = as.integer(opt$prior == "loggamma")
   )
   par <- list(
     log_tau = rep(0, 5), u_cat = rep(0, n$cat),
@@ -226,22 +238,27 @@ if (opt$method == "tmb") {
     u_area = matrix(0, n$area, n$cat), u_year = matrix(0, n$year, n$cat)
   )
   random <- c("u_cat", "u_age", "u_iso3", "u_area", "u_year")
+  info$rank_fix <- data$rank_fix
+  info$prior <- opt$prior
 
   timed("compile", {
     cpp <- file.path(here, "sexbehav_tmb.cpp")
     TMB::compile(cpp)
     dyn.load(TMB::dynlib(sub("\\.cpp$", "", cpp)))
   })
-  opt_fit <- timed("fit", {
-    obj <- MakeADFun(data, par, random = random, DLL = "sexbehav_tmb", silent = TRUE)
-    nlminb(obj$par, obj$fn, obj$gr, control = list(iter.max = 1000, eval.max = 1000, trace = 1))
-  })
+  obj <- MakeADFun(data, par, random = random, DLL = "sexbehav_tmb", silent = TRUE)
+  #' Random effects in the stacked layout, from a vector named by parameter
+  effect_of <- function(v) unlist(lapply(random, function(r) v[names(v) == r]))
+}
+
+if (opt$method == "tmb") {
+  opt_fit <- timed("fit",
+    nlminb(obj$par, obj$fn, obj$gr, control = list(iter.max = 1000, eval.max = 1000, trace = 1)))
   info$theta <- paste(signif(opt_fit$par, 6), collapse = ",")
   info$tmb_convergence <- opt_fit$convergence
   info$tmb_message <- opt_fit$message
 
   mu <- obj$env$last.par.best
-  effect_of <- function(v) unlist(lapply(random, function(r) v[names(v) == r]))
   effect_mode <- effect_of(mu)
   stopifnot(length(effect_mode) == sum(lay$len))
   prob_fit <- prob_from_means(A, effect_mode)
@@ -260,6 +277,55 @@ if (opt$method == "tmb") {
   stopifnot(nrow(draws) == sum(lay$len))
 }
 
+if (opt$method == "aghq") {
+  quad <- timed("fit", aghq::marginal_laplace_tmb(obj, k = as.integer(opt$k),
+                                                    startingvalue = obj$par))
+  info$k <- as.integer(opt$k)
+  info$theta <- paste(signif(quad$optresults$mode, 6), collapse = ",")
+  draws <- timed("sample", {
+    smp <- aghq::sample_marginal(quad, M = S)
+    x <- smp$samps
+    rn <- names(obj$env$last.par.best)[obj$env$random]
+    stopifnot(nrow(x) == length(rn))
+    rownames(x) <- rn
+    #' Reorder to the stacked layout (u_cat, u_age, ...)
+    do.call(rbind, lapply(random, function(r) x[rownames(x) == r, , drop = FALSE]))
+  })
+  stopifnot(nrow(draws) == sum(lay$len))
+  #' Probabilities at the posterior mean of the effects, as for INLA
+  prob_fit <- prob_from_means(A, rowMeans(draws))
+}
+
+if (opt$method == "tmbstan") {
+  #' Start the chains at the empirical Bayes optimum
+  timed("init", nlminb(obj$par, obj$fn, obj$gr, control = list(iter.max = 1000, eval.max = 1000)))
+  chains <- as.integer(opt$chains)
+  sfit <- timed("fit", tmbstan::tmbstan(obj, chains = chains, iter = as.integer(opt$iter),
+                                          cores = chains, init = "last.par.best", laplace = FALSE,
+                                          control = list(adapt_delta = as.numeric(opt$adapt_delta),
+                                                         max_treedepth = as.integer(opt$max_treedepth)),
+                                          seed = as.integer(opt$seed)))
+  sm <- rstan::summary(sfit)$summary
+  info$rhat_max <- max(sm[, "Rhat"], na.rm = TRUE)
+  info$ess_min <- min(sm[, "n_eff"], na.rm = TRUE)
+  info$divergent <- rstan::get_num_divergent(sfit)
+  info$treedepth_max_hits <- rstan::get_num_max_treedepth(sfit)
+  saveRDS(sfit, file.path(out_dir, "tmbstan_fit.rds"))
+  draws <- timed("sample", {
+    m <- as.matrix(sfit)
+    pn <- names(obj$env$last.par.best)
+    stopifnot(ncol(m) == length(pn) + 1)  # + lp__
+    info$theta <- paste(signif(colMeans(m[, c(pn == "log_tau", FALSE), drop = FALSE]), 6), collapse = ",")
+    keep <- round(seq(1, nrow(m), length.out = min(S, nrow(m))))
+    x <- t(m[keep, seq_along(pn), drop = FALSE])
+    rownames(x) <- pn
+    do.call(rbind, lapply(random, function(r) x[rownames(x) == r, , drop = FALSE]))
+  })
+  stopifnot(nrow(draws) == sum(lay$len))
+  rm(sfit)
+  prob_fit <- prob_from_means(A, rowMeans(draws))
+}
+
 summ <- timed("summarise", summarise_draws(df, A, draws))
 res <- cbind(result_keys(df), prob_fit = prob_fit, summ)
 saveRDS(res, file.path(out_dir, "results.rds"))
@@ -269,6 +335,7 @@ info <- c(list(sex = opt$sex, method = opt$method, iso3 = opt$iso3, samples = S,
                n_effects = sum(lay$len)),
           setNames(timing, paste0("time_", names(timing), "_s")),
           info,
-          r_peak_mb = sum(gc()[, 6]))
+          #' gc() has 7 columns in R >= 4.x; the last is max used (Mb)
+          r_peak_mb = sum(gc()[, ncol(gc())]))
 write.csv(as.data.frame(info), file.path(out_dir, "info.csv"), row.names = FALSE)
 log_line("done:", out_dir)

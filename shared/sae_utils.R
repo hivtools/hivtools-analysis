@@ -39,7 +39,7 @@ tau_fixed <- function(x) {
 }
 
 tau_pc <- function(x, u, alpha) {
-  list(prec = list(prec = "pc.prec", param = c(u, alpha), initial = log(x)))
+  list(prec = list(prior = "pc.prec", param = c(u, alpha), initial = log(x)))
 }
 
 ## Categorical -> consecutive integer index for INLA random effects

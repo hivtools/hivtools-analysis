@@ -9,6 +9,8 @@ the orderly pipeline.
 | `inla_full` | Nothing: today's fit (all ~1.5M cells), for subset comparisons | Same as baseline |
 | `inla_obs` | Variant 1: fit only cells with data; predictions rebuilt from the effects | Same model, so point estimates equal to numerical noise |
 | `tmb` | Variant 3: same model in TMB, multinomial likelihood, no `obs_idx` effects | Close, not identical (different approximation) |
+| `aghq` | Same TMB template; adaptive Gauss-Hermite quadrature over θ (`k` points per dimension, k⁵ Laplace fits) | Like `tmb`, but draws integrate over θ |
+| `tmbstan` | Same TMB template; full NUTS MCMC over θ and effects | Reference for the others; small subsets only (e.g. LSO) |
 
 All three then use variant 2: draw only the random effects (a few thousand
 numbers per draw) and rebuild predictions, instead of drawing INLA's Predictor
@@ -55,7 +57,30 @@ Rscript compare.R run=out/female_tmb
 ```
 
 Options: `samples` (default 1000), `threads` (INLA, e.g. `8:1`), `theta`
-(INLA start values), `seed`, `out`.
+(INLA start values), `seed`, `out`, `k` (aghq, default 3), `chains` and
+`iter`, `adapt_delta`, `max_treedepth` (tmbstan, default 4, 2000 with half
+warm-up, 0.95, 12; draws thinned to `samples`), and for the TMB methods
+`rank_fix` (default 1) and `prior` (`pc`, default, or `loggamma`; a
+`loggamma` run's folder ends in `_loggamma`).
+
+`aghq` and `tmbstan` need the `aghq` and `tmbstan` packages. On the Mac the
+CRAN binary of tmbstan didn't load against RcppParallel 5.1.11; install it
+from source (`install.packages("tmbstan", type = "source")`).
+
+For `aghq` and `tmbstan`, `prob_fit` uses the mean of the effect draws.
+`tmbstan` also writes `tmbstan_fit.rds` and adds `rhat_max`, `ess_min`,
+`divergent` and `treedepth_max_hits` to `info.csv`.
+
+Reference comparison on one country:
+
+```sh
+for m in inla_full inla_obs tmb aghq tmbstan; do
+  Rscript run_experiment.R sex=female method=$m iso3=LSO
+done
+for m in inla_full inla_obs tmb aghq; do
+  Rscript compare.R run=out/female_${m}_LSO against=out/female_tmbstan_LSO
+done
+```
 
 Each run writes `out/<run>/`: `results.rds` (per row: keys, `prob_fit`, and
 `prob_mean/median/lower/upper` from the draws), `info.csv` (rows, step times,
@@ -99,6 +124,24 @@ program, so watch its peak in Activity Monitor (or run under `/usr/bin/time -l`)
 expected from 20 draws. INLA's group sums were all ~0, so `constr = TRUE`
 applies per group, as `sexbehav_tmb.cpp` assumes. TMB not tested: no C++
 compiler on the Windows PC.
+
+## Findings (Mac, 2026-12-08/09)
+
+- **Prior bug in production.** `tau_pc()` (`shared/sae_utils.R`) and
+  `ar1_group_prior` (`src/sae_fit/sae_fit.R`) give the prior as `prec = "pc.prec"`
+  instead of `prior = "pc.prec"`. INLA reads only `initial`, `fixed`, `prior` and
+  `param` inside each hyperparameter, so it uses its default loggamma prior with
+  `param = c(2.5, 0.01)`: Gamma(2.5, 0.01) on τ, median σ 0.068 (PC: 0.38).
+  Seen in INLA's verbose log (`PRIOR->name=[loggamma]`); TMB with `prior=loggamma`
+  reproduces INLA's θ mode exactly (LSO+SWZ: 3.52 0.96 4.76 4.95 3.17).
+  Inherited from multi-agyw `f1e717e` and multi.utils `63e7cb7`; INLA 21.11.16
+  (multi-agyw's sessionInfo) handles `hyper` the same way. The paper's appendix
+  describes PC priors. Asked Adam Howes on 2026-12-09.
+- **Soft-constraint bias in the TMB template.** The soft sum-to-zero term pulled
+  IID precisions up; `rank_fix = 1` corrects it (exact on a Gaussian toy model).
+- **LSO+SWZ, female, against tmbstan with the PC prior:** aghq matches (width
+  +0.3%, prob_fit median diff 1e-3); tmb is about 5% narrow; INLA (loggamma)
+  is about 10% narrow, prob_fit median diff 0.7 pp, max 2.4 pp.
 
 ## Known approximations in `tmb`
 
