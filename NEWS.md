@@ -4,7 +4,8 @@
 * Add `reference` parameter to the SAE tasks: `TRUE` reads the Nov 2025 SHIPP inputs (`SHIPP_NOV2025_DIR`) to check the port reproduces that run. `sae_prevalence_lor` reproduces all non-missing Nov 2025 values (to 2e-7). Full model comparison pending.
 * `sae_prevalence_lor` always fits the `sexpaid12m` group. The Nov 2025 script dropped it by accident in 21 country-sex combinations.
 * Add `seed` parameter to `sae_differentiate` (default 1).
-* `sae_fit`: add `theta_start` parameter (INLA start values; it still optimises from there) and cap INLA at 8 threads, as the default 14 ran out of memory in the Hessian step on a 40 GB PC. An INLA failure now stops the task with its message.
+* `sae_fit`: add `theta_start` parameter (INLA start values; it still optimises from there) and cap INLA at 4 threads, as the default 14 (Hessian step) and 8 (integration step) ran out of memory on a 40 GB PC. An INLA failure now stops the task with its message.
+* Fix the SAE random-effect priors: the prior name was given as `prec = "pc.prec"` (and `rho = "pc.cor1"`) instead of `prior = `, so INLA used loggamma(2.5, 0.01) instead of the PC prior P(σ > 2.5) = 0.01. The `tau_pc()` fix changes Model 2 (production); the AR1 fix is only in Models 3–4, which are not run.
 
 # hivtools.analysis 0.1.0
 

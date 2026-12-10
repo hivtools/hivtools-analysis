@@ -70,10 +70,11 @@ include_phia <- TRUE
 
 stopifnot(three_category) # the four-category branch needed a task not ported
 
-#' INLA picks 14 threads on a 20-thread PC; the Hessian step then evaluates
-#' that many points at once and ran out of memory (40 GB RAM) on 2026-12-02.
-#' 8 outer threads x 1 inner keeps the peak lower. Affects speed, not estimates.
-inla_threads <- "8:1"
+#' INLA picks 14 threads on a 20-thread PC and ran out of memory (40 GB RAM)
+#' in the Hessian step on 2026-12-02; at 8 threads it ran out in the
+#' integration step (configurations computed in parallel) on 2026-12-08.
+#' 4 outer threads x 1 inner keeps the peak lower. Affects speed, not estimates.
+inla_threads <- "4:1"
 
 control_mode <- if (nzchar(params$theta_start)) {
   theta <- as.numeric(strsplit(params$theta_start, ",")[[1]])
@@ -338,8 +339,8 @@ formula2x <- update(formula2,
 #' Prior for the correlation parameter of the AR1 model together with the grouped precision parameter
 #' For the correlation parameter, we choose a base model of correlation one with P(rho > 0 = 0.75)
 ar1_group_prior <- list(
-  rho = list(rho = "pc.cor1", param = c(0, 0.75)),
-  prec = list(prec = "pc.prec", param = c(2.5, 0.01), initial = log(0.001))
+  rho = list(prior = "pc.cor1", param = c(0, 0.75)),
+  prec = list(prior = "pc.prec", param = c(2.5, 0.01), initial = log(0.001))
 )
 
 #' Model 3:
