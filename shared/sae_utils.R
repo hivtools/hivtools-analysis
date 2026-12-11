@@ -8,7 +8,7 @@
 ## hivtools-data packets used when reference = FALSE. Pinned so that a later
 ## push can't change a run's inputs. BDI areas are the pre-2026 boundaries,
 ## which the pooled BDI survey rows use.
-sae_pooled_id <- "20261202-122956-0da080b4"
+sae_pooled_id <- "20261211-130959-1f4c4c13"
 sae_areas_id <- c(BDI = "20260819-093958-4a1724e2")
 
 ## Country configuration: one row per country, in the order the model indexes
